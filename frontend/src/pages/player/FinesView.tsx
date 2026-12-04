@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import BocaLoader from '../../components/BocaLoader';
+import { Button } from '@astryxdesign/core/Button';
+import { useToast } from '@astryxdesign/core/Toast';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -247,17 +249,12 @@ export function ManageFines() {
   const { data } = useQuery<AdminData>({ queryKey: ['fines-admin'], queryFn: () => api.get('/fines/admin').then(r => r.data.data) });
   const { data: ledger } = useQuery<Fine[]>({ queryKey: ['fines-team'], queryFn: () => api.get('/fines').then(r => r.data.data) });
 
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ['fines-admin'] });
-    qc.invalidateQueries({ queryKey: ['fines-team'] });
-    qc.invalidateQueries({ queryKey: ['fines-my'] });
-    qc.invalidateQueries({ queryKey: ['fines-summary'] });
-    qc.invalidateQueries({ queryKey: ['fines-stats'] });
-  };
+  const invalidate = () => Promise.all(
+    ['fines-admin', 'fines-team', 'fines-my', 'fines-summary', 'fines-stats'].map(key => qc.invalidateQueries({ queryKey: [key] })),
+  );
 
   const approve = useMutation({ mutationFn: ({ id, ok }: { id: string; ok: boolean }) => api.put(`/fines/${id}/approve`, { approve: ok }), onSuccess: invalidate });
   const confirmPaid = useMutation({ mutationFn: (id: string) => api.put(`/fines/${id}/confirm-paid`), onSuccess: invalidate });
-  const rejectClaim = useMutation({ mutationFn: (id: string) => api.put(`/fines/${id}/reject-claim`), onSuccess: invalidate });
   const voidFine = useMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => api.put(`/fines/${id}/void`, { reason }), onSuccess: invalidate });
 
   if (!data) return <div className="bg-white rounded-xl border border-gray-200"><BocaLoader /></div>;
@@ -320,14 +317,17 @@ export function ManageFines() {
         {data.pendingApproval.length === 0 ? <Empty>{t('fines.nothingToApprove')}</Empty> : (
           <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-50">
             {data.pendingApproval.map(f => (
-              <div key={f.fineId} className="flex items-center justify-between gap-3 px-4 py-3">
+              <div key={f.fineId} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 px-4 py-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{f.playerName} · {kr(f.amountDkk)}</p>
-                  <p className="text-xs text-gray-500 truncate">{what(f)}{f.matchLabel ? ` · ${f.matchLabel}` : ''}</p>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="text-sm font-medium text-gray-900 truncate">{f.playerName}</p>
+                    <p className="text-sm font-semibold text-gray-900 shrink-0 tabular-nums">{kr(f.amountDkk)}</p>
+                  </div>
+                  <p className="text-xs text-gray-500 sm:truncate">{what(f)}{f.matchLabel ? ` · ${f.matchLabel}` : ''}</p>
                 </div>
-                <div className="flex gap-2 shrink-0">
-                  <button onClick={() => approve.mutate({ id: f.fineId, ok: true })} className="text-xs font-medium bg-brand-green text-white px-3 py-1.5 rounded-lg">{t('fines.approve')}</button>
-                  <button onClick={() => approve.mutate({ id: f.fineId, ok: false })} className="text-xs font-medium border border-gray-300 text-gray-600 hover:bg-gray-50 px-3 py-1.5 rounded-lg">{t('fines.reject')}</button>
+                <div className="flex gap-2 sm:shrink-0">
+                  <button onClick={() => approve.mutate({ id: f.fineId, ok: true })} className="flex-1 sm:flex-none text-sm sm:text-xs font-medium bg-brand-green text-white px-3 py-2 sm:py-1.5 rounded-lg">{t('fines.approve')}</button>
+                  <button onClick={() => approve.mutate({ id: f.fineId, ok: false })} className="flex-1 sm:flex-none text-sm sm:text-xs font-medium border border-gray-300 text-gray-600 hover:bg-gray-50 px-3 py-2 sm:py-1.5 rounded-lg">{t('fines.reject')}</button>
                 </div>
               </div>
             ))}
@@ -335,24 +335,7 @@ export function ManageFines() {
         )}
       </Section>
 
-      <Section title={t('fines.paymentsToConfirm', { count: paymentClaimed.length })}>
-        {paymentClaimed.length === 0 ? <Empty>{s ? t('fines.noMatches') : t('fines.noPendingPayments')}</Empty> : (
-          <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-50">
-            {paymentClaimed.map(f => (
-              <div key={f.fineId} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{f.playerName} · {kr(f.amountDkk)}</p>
-                  <p className="text-xs text-gray-500 truncate">{what(f)} · {f.paidClaimedAt ? t('fines.claimedOn', { date: formatDate(f.paidClaimedAt, 'dayMonthYear') }) : ''}</p>
-                </div>
-                <div className="flex gap-2 shrink-0">
-                  <button onClick={() => confirmPaid.mutate(f.fineId)} className="text-xs font-medium bg-brand-green text-white px-3 py-1.5 rounded-lg">{t('fines.confirm')}</button>
-                  <button onClick={() => rejectClaim.mutate(f.fineId)} className="text-xs font-medium border border-gray-300 text-gray-600 hover:bg-gray-50 px-3 py-1.5 rounded-lg">{t('fines.notReceived')}</button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Section>
+      <PaymentClaims fines={paymentClaimed} searching={!!s} onDone={invalidate} />
 
       {/* Fines nobody filed under a match — they're invisible in the per-match
           overview until someone attaches one, so they get their own queue. */}
@@ -420,6 +403,172 @@ export function ManageFines() {
 
       {editFine && <EditFineDialog fine={editFine} onClose={() => setEditFine(null)} onSaved={invalidate} />}
     </div>
+  );
+}
+
+// ─── Payments to confirm (fine admins) ─────────────────────────────────────────
+
+/** How long a confirm / not-received waits for "Undo" before it is sent. */
+export const CLAIM_UNDO_MS = 5000;
+
+type ClaimAction = 'confirm' | 'reject';
+
+/**
+ * Payment claims grouped by player: one card per player with the total they
+ * say they paid — the number the admin looks for in MobilePay, since a player
+ * settles several fines with one transfer. "Confirm all" handles the card;
+ * the per-fine list is there for partial payments.
+ *
+ * Actions are held back for CLAIM_UNDO_MS behind an undo toast: the rows hide
+ * at once, the request goes out when the toast runs out (or the page closes).
+ */
+function PaymentClaims({ fines, searching, onDone }: { fines: Fine[]; searching: boolean; onDone: () => Promise<unknown> }) {
+  const { t } = useTranslation();
+  const { formatDate } = useDateFormat();
+  const what = useFineWhat();
+  const toast = useToast();
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  // Held actions, keyed by a batch id, so unmount can flush them.
+  const pending = useRef(new Map<number, { ids: string[]; action: ClaimAction; timer: ReturnType<typeof setTimeout> }>());
+  const batchSeq = useRef(0);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
+  const show = (ids: string[]) => setHidden(prev => {
+    const next = new Set(prev);
+    ids.forEach(id => next.delete(id));
+    return next;
+  });
+
+  const send = (ids: string[], action: ClaimAction) =>
+    Promise.all(ids.map(id => api.put(`/fines/${id}/${action === 'confirm' ? 'confirm-paid' : 'reject-claim'}`)));
+
+  const commit = (batch: number) => {
+    const held = pending.current.get(batch);
+    if (!held) return;
+    pending.current.delete(batch);
+    send(held.ids, held.action)
+      .catch(() => toast({ body: t('fines.somethingWrong'), type: 'error', isAutoHide: true, autoHideDuration: 7000 }))
+      // Unhide only once the refetch has dropped the rows, or they flash back.
+      .finally(() => onDoneRef.current().finally(() => show(held.ids)));
+  };
+
+  // Leaving the page mid-countdown sends what was held — the admin meant it.
+  useEffect(() => () => {
+    for (const [batch, held] of pending.current) {
+      clearTimeout(held.timer);
+      pending.current.delete(batch);
+      send(held.ids, held.action).finally(() => onDoneRef.current());
+    }
+  }, []);
+
+  const act = (list: Fine[], action: ClaimAction) => {
+    const ids = list.map(f => f.fineId);
+    const batch = ++batchSeq.current;
+    setHidden(prev => new Set([...prev, ...ids]));
+    const timer = setTimeout(() => { dismiss(); commit(batch); }, CLAIM_UNDO_MS);
+    pending.current.set(batch, { ids, action, timer });
+    const amount = kr(list.reduce((sum, f) => sum + f.amountDkk, 0));
+    const name = list[0].playerName ?? '';
+    const dismiss = toast({
+      body: t(action === 'confirm' ? 'fines.confirmedToast' : 'fines.notReceivedToast', { name, amount }),
+      type: 'info',
+      isAutoHide: true,
+      autoHideDuration: CLAIM_UNDO_MS,
+      endContent: (
+        <Button
+          variant="ghost"
+          size="sm"
+          label={t('fines.undo')}
+          onClick={() => {
+            clearTimeout(timer);
+            pending.current.delete(batch);
+            show(ids);
+            dismiss();
+          }}
+        />
+      ),
+    });
+  };
+
+  // Group by player, oldest claim first — that's the one waiting longest.
+  const groups = useMemo(() => {
+    const byPlayer = new Map<string, Fine[]>();
+    for (const f of fines) {
+      if (hidden.has(f.fineId)) continue;
+      const list = byPlayer.get(f.playerId) ?? [];
+      list.push(f);
+      byPlayer.set(f.playerId, list);
+    }
+    const oldest = (list: Fine[]) => list.reduce((min, f) => (f.paidClaimedAt && f.paidClaimedAt < min ? f.paidClaimedAt : min), '\uffff');
+    return [...byPlayer.entries()]
+      .map(([playerId, list]) => ({ playerId, list, total: list.reduce((sum, f) => sum + f.amountDkk, 0), since: oldest(list) }))
+      .sort((a, b) => a.since.localeCompare(b.since));
+  }, [fines, hidden]);
+
+  const toggle = (playerId: string) => setOpen(prev => {
+    const next = new Set(prev);
+    if (next.has(playerId)) next.delete(playerId); else next.add(playerId);
+    return next;
+  });
+
+  const btnPrimary = 'flex-1 sm:flex-none text-sm sm:text-xs font-medium bg-brand-green text-white px-3 py-2 sm:py-1.5 rounded-lg';
+  const btnSecondary = 'flex-1 sm:flex-none text-sm sm:text-xs font-medium border border-gray-300 text-gray-600 hover:bg-gray-50 px-3 py-2 sm:py-1.5 rounded-lg';
+
+  return (
+    <Section title={t('fines.paymentsToConfirm', { count: groups.length })}>
+      {groups.length === 0 ? <Empty>{searching ? t('fines.noMatches') : t('fines.noPendingPayments')}</Empty> : (
+        <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
+          {groups.map(({ playerId, list, total, since }) => {
+            const single = list.length === 1;
+            const isOpen = open.has(playerId);
+            return (
+              <div key={playerId} className="px-4 py-3" data-testid="payment-claim">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <p className="text-sm font-medium text-gray-900 truncate">{list[0].playerName}</p>
+                      <p className="text-base font-semibold text-gray-900 shrink-0 tabular-nums">{kr(total)}</p>
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      {single ? what(list[0]) : (
+                        <button onClick={() => toggle(playerId)} aria-expanded={isOpen} className="font-medium text-gray-600 underline-offset-2 hover:underline">
+                          {t('fines.fineCount', { count: list.length })} <span className={`inline-block transition-transform ${isOpen ? 'rotate-90' : ''}`}>›</span>
+                        </button>
+                      )}
+                      {since !== '\uffff' && <> · {t('fines.claimedOn', { date: formatDate(since, 'dayMonthYear') })}</>}
+                    </p>
+                  </div>
+                  <div className="flex gap-2 sm:shrink-0">
+                    <button onClick={() => act(list, 'confirm')} className={btnPrimary}>
+                      {single ? t('fines.confirm') : t('fines.confirmAll')}
+                    </button>
+                    <button onClick={() => act(list, 'reject')} className={btnSecondary}>{t('fines.notReceived')}</button>
+                  </div>
+                </div>
+                {!single && isOpen && (
+                  <ul className="mt-3 space-y-2 border-l-2 border-gray-100 pl-3">
+                    {list.map(f => (
+                      <li key={f.fineId} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+                        <div className="flex items-baseline justify-between gap-3 min-w-0 flex-1">
+                          <p className="text-xs text-gray-600">{what(f)}</p>
+                          <p className="text-xs font-medium text-gray-700 shrink-0 tabular-nums">{kr(f.amountDkk)}</p>
+                        </div>
+                        <div className="flex gap-2 sm:shrink-0">
+                          <button onClick={() => act([f], 'confirm')} className="flex-1 sm:flex-none text-xs font-medium border border-brand-green text-brand-green px-3 py-1.5 rounded-lg">{t('fines.confirm')}</button>
+                          <button onClick={() => act([f], 'reject')} className="flex-1 sm:flex-none text-xs font-medium border border-gray-300 text-gray-600 hover:bg-gray-50 px-3 py-1.5 rounded-lg">{t('fines.notReceived')}</button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Section>
   );
 }
 

@@ -65,10 +65,16 @@ test.describe('Fines flow', () => {
 
     const claimRow = confirmQueue.locator('div.py-3', { hasText: marker });
     await expect(claimRow).toBeVisible({ timeout: 8_000 });
+    // The confirm is held behind an undo toast, then sent — wait for the request.
+    const confirmed = page.waitForResponse(
+      r => /\/api\/fines\/[^/]+\/confirm-paid$/.test(r.url()) && r.request().method() === 'PUT',
+      { timeout: 15_000 },
+    );
     await claimRow.getByRole('button', { name: /^confirm$/i }).click();
 
-    // Confirmed → the fine leaves the "payments to confirm" queue.
+    // Confirmed → the fine leaves the "payments to confirm" queue at once.
     await expect(confirmQueue.getByText(marker)).toHaveCount(0, { timeout: 8_000 });
+    expect((await confirmed).ok()).toBeTruthy();
 
     // A paid fine stays in every player's transparency table, so void it.
     await clearFines(page.request, adminToken, MARKER_PREFIX);
